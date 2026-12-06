@@ -2,6 +2,7 @@
 #https://github.com/asuwata/Grid/blob/main/GridNp
 
 import numpy as np
+from collections import deque
 
 
 class Grid:
@@ -20,6 +21,8 @@ class Grid:
         (1, -1)
     ]
 
+    DY,DX=0,0
+
     def __init__(self, grid=None, h=None, w=None, fill=".", dtype=None):
         if grid is not None:
             self.g = np.asarray(grid, dtype=dtype)
@@ -33,7 +36,6 @@ class Grid:
 
         self.h, self.w = self.g.shape
         self.Y, self.X = 0, 0
-
     # =================================
     # iterable
     # =================================
@@ -90,10 +92,12 @@ class Grid:
     # =================================
 
     # 個数
-    def count(self, value):
-        return int(np.count_nonzero(self.g == value))
+    def count(self, value, axis=None):
+        """指定した値の数を数える。axis指定で行・列ごとに集計"""
+        if axis is None:
+            return np.count_nonzero(self.g == value)
+        return np.count_nonzero(self.g == value, axis=axis)
 
-    # 対角線
     def diag_count(self, value, k=1):
         if k == 1:
             a = np.diag(self.g)
@@ -120,7 +124,11 @@ class Grid:
 
     # 条件検索
     def where(self, cond):
-        mask = np.vectorize(cond, otypes=[bool])(self.g)
+        if callable(cond):
+            mask = np.vectorize(cond, otypes=[bool])(self.g)
+        else:
+            mask = cond
+
         return [
             tuple(map(int, p))
             for p in np.argwhere(mask)
@@ -153,8 +161,9 @@ class Grid:
                 yield ny, nx
 
     def line(self, y, x, dy, dx, dist=None):
-        k = 1
+        coords = []
 
+        k = 1
         while True:
             if dist is not None and k > dist:
                 break
@@ -165,8 +174,10 @@ class Grid:
             if not self.in_bounds(ny, nx):
                 break
 
-            yield ny, nx
+            coords.append((ny, nx))
             k += 1
+
+        return np.array(coords, dtype=int).reshape(-1, 2)
 
     def ray(self, y, x, dirs=None, dist=None):
         if dirs is None:
@@ -244,10 +255,6 @@ class Grid:
             for p in np.argwhere(mask)
         ]
 
-    # 行・列ごとの個数
-    def count_axis(self, value, axis=1):
-        return np.count_nonzero(self.g == value, axis=axis)
-
     # 条件に合う座標を取得
     def find_all(self, cond):
         mask = np.vectorize(cond, otypes=[bool])(self.g)
@@ -310,14 +317,96 @@ class Grid:
         for row in self.g:
             print(*row, sep=sep)
 
+
+    # =================================
+    # BFS
+    # =================================
+
+    # 単一始点 BFS
+    def bfs(self, start, wall="#", dirs=None):
+        return self.bfs_multi([start], wall, dirs)
+
+    # 複数始点 BFS
+    def bfs_multi(self, starts, wall="#", dirs=None):
+        if dirs is None:
+            dirs = self.DIR4
+
+        dist = np.full((self.h, self.w), -1, dtype=int)
+        q = deque()
+
+        for y, x in starts:
+            if not self.in_bounds(y, x, wall):
+                raise ValueError("Invalid start position")
+
+            if dist[y, x] == -1:
+                dist[y, x] = 0
+                q.append((y, x))
+
+        while q:
+            y, x = q.popleft()
+
+            for ny, nx in self.neighbors(y, x, dirs, wall=wall):
+                if dist[ny, nx] == -1:
+                    dist[ny, nx] = dist[y, x] + 1
+                    q.append((ny, nx))
+
+        return dist
+
+    # 最短経路 BFS
+    def bfs_path(self, start, goal, wall="#", dirs=None):
+        if dirs is None:
+            dirs = self.DIR4
+
+        sy, sx = start
+        gy, gx = goal
+
+        if not self.in_bounds(sy, sx, wall):
+            raise ValueError("Invalid start position")
+
+        if not self.in_bounds(gy, gx, wall):
+            return None
+
+        dist = np.full((self.h, self.w), -1, dtype=int)
+        parent = np.full((self.h, self.w, 2), -1, dtype=int)
+
+        q = deque([(sy, sx)])
+        dist[sy, sx] = 0
+
+        while q:
+            y, x = q.popleft()
+
+            if (y, x) == (gy, gx):
+                path = []
+                while (y, x) != (sy, sx):
+                    path.append((y, x))
+                    y, x = parent[y, x]
+                path.append((sy, sx))
+                return path[::-1]
+
+            for ny, nx in self.neighbors(y, x, dirs, wall=wall):
+                if dist[ny, nx] == -1:
+                    dist[ny, nx] = dist[y, x] + 1
+                    parent[ny, nx] = (y, x)
+                    q.append((ny, nx))
+
+        return None
+
 '''
 # Grid_numpy リファレンス
+## 注意事項
 
-AtCoderのグリッド問題向けに作成したNumPyベースのGridクラスです。
+1. 内部配列 `g.g` はNumPyのndarrayです。
+2. スライスは基本的にビューを返します。必要に応じて `.copy()` を使用してください。
+3. 文字列配列は固定長の文字列型になります。異なる長さの文字列を格納する場合は `dtype=object` を指定してください。
+4. `pad()`、`rot90()`、`T()`、`flipud()`、`fliplr()` などは新しいGridを返します。
+5. `fill()` は元のGridを直接変更します。
 
-内部データに `numpy.ndarray` を使用し、従来のGridの便利なメソッドとNumPyの配列演算を組み合わせて使用できます。
+---
 
-BFS・DFSなどの探索アルゴリズムは別テンプレートとして管理します。
+**Grid_numpy**
+
+従来のGridの使いやすさとNumP
+yの配列演算を組み合わせた、AtCoder向けグリッド操作クラスです。
 
 ## 1. インポート
 
@@ -329,6 +418,7 @@ from Grid_numpy import Grid
 ## 2. Gridの生成
 
 ### 配列から生成
+
 
 ```python
 g = Grid([list(input()) for _ in range(h)])
@@ -498,10 +588,12 @@ pos = g.find_one("S")
 条件に一致する座標を取得します。
 
 ```python
-pos = g.where(lambda v: v.isdigit())
-```
+数字だけを探す
+g.where(lambda v: v.isdigit())
+g.where(lambda v: v != ".")
+g.where(lambda v: v.isalpha())
+g.where(g.g == "#")
 
-戻り値は `find()` と同じ形式です。
 
 ### bounding_box(value)
 
@@ -593,7 +685,8 @@ for ny, nx in g.line(y, x, 0, 1, 4):
 複数方向の座標を取得します。
 
 ```python
-lines = g.ray(y, x)
+for line in g.ray(y,x,dirs=g.DIR8,dist=4):
+    val = np.array([g[ny,nx] for ny,nx in line])
 ```
 
 ### ray_val(y, x, dirs=None, dist=None)
@@ -681,18 +774,6 @@ pos = g.find_mask(g.g == "#")
 
 ```python
 pos = g.find_all(lambda v: v.isdigit())
-```
-
-### count_axis(value, axis=1)
-
-行または列ごとに指定値の個数を数えます。
-
-```python
-# 各行の個数
-a = g.count_axis("#", axis=1)
-
-# 各列の個数
-a = g.count_axis("#", axis=0)
 ```
 
 ### unique()
@@ -856,19 +937,29 @@ g.g[g.g == "#"] = "."
 # 上下左右反転
 a = np.flipud(np.fliplr(g.g))
 ```
+#====BFS======================
+使い方
+① 通常のBFS
+start = g.find_one("S")
+dist = g.bfs(start)
+print(dist[g.find_one("G")])
 
-## 13. 注意事項
+② 複数始点BFS
+例えば、複数の火元から各マスまでの最短距離を求める場合。
+starts = g.find("F")
+dist = g.bfs_multi(starts, wall="#")
 
-1. 内部配列 `g.g` はNumPyのndarrayです。
-2. スライスは基本的にビューを返します。必要に応じて `.copy()` を使用してください。
-3. 文字列配列は固定長の文字列型になります。異なる長さの文字列を格納する場合は `dtype=object` を指定してください。
-4. `pad()`、`rot90()`、`T()`、`flipud()`、`fliplr()` などは新しいGridを返します。
-5. `fill()` は元のGridを直接変更します。
-6. BFS・DFSは本クラスには含みません。別途テンプレートを使用してください。
+③ 最短経路を取得
+start = g.find_one("S")
+goal = g.find_one("G")
+path = g.bfs_path(start, goal)
+print(path)
+例えば、
+[(0, 0), (0, 1), (1, 1), (2, 1)]
+という座標リストが返ります。
 
----
-
-**Grid_numpy**
-
-従来のGridの使いやすさとNumPyの配列演算を組み合わせた、AtCoder向けグリッド操作クラスです。
+メソッド	戻り値
+bfs()	距離の2次元配列
+bfs_multi()	複数始点からの距離配列
+bfs_path()	最短経路の座標リスト
 '''
