@@ -323,8 +323,41 @@ class Grid:
     # =================================
 
     # 単一始点 BFS
-    def bfs(self, start, wall="#", dirs=None):
-        return self.bfs_multi([start], wall, dirs)
+    def bfs(self, start, goal=None, wall="#", dirs=None):
+        if dirs is None:
+            dirs = self.DIR4
+
+        #NumPYはBFS苦手なのでListに戻す
+        a = self.g.tolist()
+        h, w = self.h, self.w
+
+        dist = np.full((self.h, self.w), -1, dtype=int)
+        sy, sx = start
+        dist[sy][sx] = 0
+
+        q = deque([start])
+
+        while q:
+            y, x = q.popleft()
+            d = dist[y][x]
+
+            if goal == (y, x):
+                return d
+
+            for dy, dx in dirs:
+                ny, nx = y+dy, x+dx
+
+                if not (0 <= ny < h and 0 <= nx < w):
+                    continue
+                if a[ny][nx] == wall:
+                    continue
+                if dist[ny][nx] != -1:
+                    continue
+
+                dist[ny][nx] = d+1
+                q.append((ny, nx))
+
+        return dist
 
     # 複数始点 BFS
     def bfs_multi(self, starts, wall="#", dirs=None):
